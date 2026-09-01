@@ -23,6 +23,7 @@ MAIL_USERNAME = os.getenv("MAIL_USERNAME")
 MAIL_PASSWORD = os.getenv("MAIL_PASSWORD")
 
 REMINDER_FILE = "reminders.json"
+QUESTION_FILE = "questions.json"
 
 
 # =========================================================
@@ -201,6 +202,37 @@ def load_reminders():
 def save_reminders(reminders):
     with open(REMINDER_FILE, "w", encoding="utf-8") as f:
         json.dump(reminders, f, ensure_ascii=False, indent=2)
+
+
+
+
+def load_questions():
+    if not os.path.exists(QUESTION_FILE):
+        return []
+    try:
+        with open(QUESTION_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save_questions(items):
+    with open(QUESTION_FILE, "w", encoding="utf-8") as f:
+        json.dump(items, f, ensure_ascii=False, indent=2)
+
+
+def save_teacher_question(question, answer, sources=None):
+    items = load_questions()
+    items.append({
+        "id": int(datetime.now().timestamp() * 1000),
+        "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "question": (question or "").strip(),
+        "answer": (answer or "").strip(),
+        "sources": sources or []
+    })
+    items = items[-100:]
+    save_questions(items)
 
 
 
@@ -1279,6 +1311,38 @@ ADMIN_HTML = """
   </div>
 
 
+
+<div class="panel" style="margin-top:24px;">
+  <h2 style="color:#174e73;margin-top:0;">🗂️ 近期教師提問紀錄</h2>
+  <div class="desc">
+    自動保留近期教師透過「研發知識問答」提出的問題，協助研發處掌握高頻需求並持續更新 FAQ／知識庫。
+    Demo 版目前使用 JSON 暫存。
+  </div>
+
+  {% if recent_questions %}
+    {% for q in recent_questions %}
+      <div class="reminder" style="margin-top:14px;">
+        <div style="font-size:12px;color:#7b8991;margin-bottom:6px;">{{ q.time }}</div>
+        <strong style="color:#174e73;">教師提問</strong>
+        <div style="margin-top:6px;line-height:1.7;">{{ q.question }}</div>
+
+        <details style="margin-top:10px;">
+          <summary style="cursor:pointer;color:#1978aa;font-weight:700;">查看 AI 回答</summary>
+          <div style="margin-top:10px;white-space:pre-wrap;line-height:1.7;">{{ q.answer }}</div>
+          {% if q.sources %}
+          <div style="margin-top:8px;font-size:12px;color:#6f7f88;">
+            參考文件：{{ q.sources | join("；") }}
+          </div>
+          {% endif %}
+        </details>
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="result">目前尚無教師提問紀錄。</div>
+  {% endif %}
+</div>
+
+
 <div class="panel" style="margin-top:24px;">
     <h2 style="color:#174e73;margin-top:0;">📊 教師研究績效分析暨摘要</h2>
     <div class="desc">
@@ -1695,6 +1759,7 @@ def teacher():
                     input=question
                 )
                 answer = response.output_text
+                save_teacher_question(question, answer, nstc_sources)
 
         elif action == "screen":
             position = request.form.get("position")
@@ -1797,6 +1862,7 @@ def admin():
     gmail_url = ""
 
     reminders = load_reminders()
+    recent_questions = list(reversed(load_questions()))[:10]
 
     if request.method == "POST":
         action = request.form.get("action")
@@ -2156,7 +2222,8 @@ def admin():
         president_summary=president_summary,
         selected_college=selected_college,
         selected_analysis_type=selected_analysis_type,
-        gmail_url=gmail_url
+        gmail_url=gmail_url,
+        recent_questions=recent_questions
     )
 
 
