@@ -206,6 +206,19 @@ def save_reminders(reminders):
 
 
 
+def classify_teacher_question(question):
+    q = (question or "").strip()
+    if any(k in q for k in ["國科會", "NSTC", "專題研究", "隨到隨審", "新進人員", "主持人資格"]):
+        return "國科會申請"
+    if any(k in q for k in ["經費", "主持費", "核銷", "預算", "補助款"]):
+        return "經費／核銷"
+    if any(k in q for k in ["校內", "送件", "流程", "簽核", "截止", "期限"]):
+        return "校內流程"
+    if any(k in q for k in ["執行", "展延", "變更", "結案", "期中", "成果報告"]):
+        return "計畫執行"
+    return "其他"
+
+
 def load_questions():
     if not os.path.exists(QUESTION_FILE):
         return []
@@ -229,6 +242,7 @@ def save_teacher_question(question, answer, sources=None):
         "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "question": (question or "").strip(),
         "answer": (answer or "").strip(),
+        "category": classify_teacher_question(question),
         "sources": sources or []
     })
     items = items[-100:]
@@ -1315,15 +1329,51 @@ ADMIN_HTML = """
 <div class="panel" style="margin-top:24px;">
   <h2 style="color:#174e73;margin-top:0;">🗂️ 近期教師提問紀錄</h2>
   <div class="desc">
-    自動保留近期教師透過「研發知識問答」提出的問題，協助研發處掌握高頻需求並持續更新 FAQ／知識庫。
-    Demo 版目前使用 JSON 暫存。
+    顯示符合條件的最近 10 筆提問，可用關鍵字與類別快速篩選。
+  </div>
+
+  <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:14px;">
+    <div style="min-width:240px;flex:1;">
+      <label style="font-weight:700;color:#174e73;">搜尋教師問題</label>
+      <input type="text" name="q_search" value="{{ question_keyword }}"
+             placeholder="例如：國科會、隨到隨審、主持費"
+             style="width:100%;padding:10px;border:1px solid #ccd6dc;border-radius:8px;margin-top:6px;">
+    </div>
+
+    <div style="min-width:180px;">
+      <label style="font-weight:700;color:#174e73;">問題類別</label>
+      <select name="q_category"
+              style="width:100%;padding:10px;border:1px solid #ccd6dc;border-radius:8px;margin-top:6px;">
+        {% for c in ["全部","國科會申請","校內流程","計畫執行","經費／核銷","其他"] %}
+        <option value="{{ c }}" {% if question_category == c %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <button type="submit" class="btn">🔎 搜尋／篩選</button>
+    </div>
+
+    <div>
+      <a href="/admin" class="btn btn-gray" style="text-decoration:none;">清除條件</a>
+    </div>
+  </form>
+
+  <div style="margin-top:10px;font-size:13px;color:#6f7f88;">
+    符合條件共 {{ question_total }} 筆，目前顯示最近 10 筆。
   </div>
 
   {% if recent_questions %}
     {% for q in recent_questions %}
       <div class="reminder" style="margin-top:14px;">
-        <div style="font-size:12px;color:#7b8991;margin-bottom:6px;">{{ q.time }}</div>
-        <strong style="color:#174e73;">教師提問</strong>
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="font-size:12px;color:#7b8991;">{{ q.time }}</div>
+          <div style="font-size:12px;background:#eef6fa;color:#174e73;padding:3px 8px;border-radius:12px;">
+            {{ q.category or "其他" }}
+          </div>
+        </div>
+
+        <strong style="display:block;color:#174e73;margin-top:6px;">教師提問</strong>
         <div style="margin-top:6px;line-height:1.7;">{{ q.question }}</div>
 
         <details style="margin-top:10px;">
@@ -1338,10 +1388,9 @@ ADMIN_HTML = """
       </div>
     {% endfor %}
   {% else %}
-    <div class="result">目前尚無教師提問紀錄。</div>
+    <div class="result" style="margin-top:14px;">目前沒有符合條件的教師提問紀錄。</div>
   {% endif %}
 </div>
-
 
 <div class="panel" style="margin-top:24px;">
     <h2 style="color:#174e73;margin-top:0;">📊 教師研究績效分析暨摘要</h2>
@@ -1862,7 +1911,27 @@ def admin():
     gmail_url = ""
 
     reminders = load_reminders()
-    recent_questions = list(reversed(load_questions()))[:10]
+    all_questions = list(reversed(load_questions()))
+    question_keyword = (request.args.get("q_search") or "").strip()
+    question_category = (request.args.get("q_category") or "全部").strip()
+
+    filtered_questions = all_questions
+    if question_keyword:
+        kw = question_keyword.lower()
+        filtered_questions = [
+            q for q in filtered_questions
+            if kw in (q.get("question") or "").lower()
+            or kw in (q.get("answer") or "").lower()
+        ]
+
+    if question_category != "全部":
+        filtered_questions = [
+            q for q in filtered_questions
+            if q.get("category", "其他") == question_category
+        ]
+
+    recent_questions = filtered_questions[:10]
+    question_total = len(filtered_questions)
 
     if request.method == "POST":
         action = request.form.get("action")
@@ -2223,7 +2292,10 @@ def admin():
         selected_college=selected_college,
         selected_analysis_type=selected_analysis_type,
         gmail_url=gmail_url,
-        recent_questions=recent_questions
+        recent_questions=recent_questions,
+        question_keyword=question_keyword,
+        question_category=question_category,
+        question_total=question_total
     )
 
 
