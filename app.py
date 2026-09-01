@@ -1898,8 +1898,9 @@ def admin():
                         announcement_body = response.output_text
                         announcement_subject = f"研發處公告：{plan_name}"
 
-                        # 建立資料後立即寄出第一封公告
-                        mail_ok, mail_msg = send_email(
+                        # 不由系統自動寄信；建立 Gmail 撰寫連結，
+                        # 由行政人員人工確認內容後再按「寄出」。
+                        gmail_url = build_gmail_compose_url(
                             announcement_recipients,
                             announcement_subject,
                             announcement_body
@@ -1911,7 +1912,7 @@ def admin():
                             "title": plan_name,
                             "announcement_date": announcement_date,
                             "announcement_recipients": announcement_recipients,
-                            "announcement_sent": bool(mail_ok),
+                            "announcement_sent": False,
                             "deadline": deadline,
                             "audience": audience,
                             "plan_url": plan_url,
@@ -1924,17 +1925,12 @@ def admin():
                         })
                         save_reminders(reminders)
 
-                        send_success = bool(mail_ok)
-                        if mail_ok:
-                            send_message = (
-                                "首次公告已寄出，並成功建立三次提醒："
-                                f"{r1_date.isoformat()}、{r2_date.isoformat()}、{r3_date.isoformat()}。"
-                            )
-                        else:
-                            send_message = (
-                                "三次提醒已建立，但首次公告寄送失敗。"
-                                f"寄送訊息：{mail_msg}"
-                            )
+                        send_success = True
+                        send_message = (
+                            "三次提醒已建立："
+                            f"{r1_date.isoformat()}、{r2_date.isoformat()}、{r3_date.isoformat()}。"
+                            "首次公告信也已產生，請按下方「開啟 Gmail 寄信」確認內容後寄出。"
+                        )
 
                 except Exception as e:
                     send_message = f"建立公告與提醒失敗：{e}"
