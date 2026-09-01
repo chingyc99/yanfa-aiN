@@ -9,6 +9,7 @@ import os
 import re
 import json
 import io
+from urllib.parse import quote
 
 import pandas as pd
 from pypdf import PdfReader
@@ -202,29 +203,20 @@ def save_reminders(reminders):
         json.dump(reminders, f, ensure_ascii=False, indent=2)
 
 
-def send_email(to_emails, subject, body):
-    if not MAIL_USERNAME or not MAIL_PASSWORD:
-        return False, "尚未設定寄件信箱或應用程式密碼。"
 
-    recipients = [x.strip() for x in to_emails.split(",") if x.strip()]
-    if not recipients:
-        return False, "請輸入收件人 Email。"
+def build_gmail_compose_url(to_emails, subject, body):
+    """產生 Gmail 撰寫信件網址，由行政人員人工確認後寄出。"""
+    recipients = ",".join(
+        [x.strip() for x in (to_emails or "").split(",") if x.strip()]
+    )
+    base = "https://mail.google.com/mail/?view=cm&fs=1"
+    return (
+        f"{base}"
+        f"&to={quote(recipients)}"
+        f"&su={quote(subject or '')}"
+        f"&body={quote(body or '')}"
+    )
 
-    try:
-        message = MIMEMultipart()
-        message["From"] = MAIL_USERNAME
-        message["To"] = ", ".join(recipients)
-        message["Subject"] = subject
-        message.attach(MIMEText(body, "plain", "utf-8"))
-
-        server = smtplib.SMTP("smtp.gmail.com", 587)
-        server.starttls()
-        server.login(MAIL_USERNAME, MAIL_PASSWORD)
-        server.sendmail(MAIL_USERNAME, recipients, message.as_string())
-        server.quit()
-        return True, "通知信已成功寄出。"
-    except Exception as e:
-        return False, f"寄送失敗：{e}"
 
 
 def money_to_number(series):
@@ -1192,7 +1184,7 @@ ADMIN_HTML = """
 
         <button class="btn btn-green" type="submit"
                 onclick="return confirm('將建立三次提醒，並立即寄出第一封計畫公告。確定嗎？');">
-          📨 建立三次提醒＋寄出首次公告
+          📨 建立三次提醒＋開啟 Gmail 首次公告
         </button>
       </form>
 
@@ -1262,7 +1254,7 @@ ADMIN_HTML = """
       <div style="margin-top:14px;font-weight:700;color:#174e73;">✉️ 提醒信草稿</div>
       <div class="result result-purple">{{ reminder_email }}</div>
       <form method="post">
-        <input type="hidden" name="action" value="send_notice">
+        <input type="hidden" name="action" value="open_gmail">
         <input type="hidden" name="email_body" value="{{ reminder_email }}">
         <input type="hidden" name="email_subject" value="{{ reminder_subject }}">
         <label>收件者 Email（多人用英文逗號分隔）</label>
@@ -1274,6 +1266,9 @@ ADMIN_HTML = """
 
       {% if send_message %}
         <div class="result {% if send_success %}{% else %}result-yellow{% endif %}">{{ send_message }}</div>
+      {% endif %}
+      {% if gmail_url %}
+        <a class="btn btn-green" href="{{ gmail_url }}" target="_blank" rel="noopener">✉️ 開啟 Gmail 寄信</a>
       {% endif %}
 
       <div style="margin-top:12px;font-size:12px;color:#7a8790;line-height:1.6;">
@@ -1799,6 +1794,7 @@ def admin():
     president_summary = ""
     selected_college = "all"
     selected_analysis_type = "auto"
+    gmail_url = ""
 
     reminders = load_reminders()
 
@@ -2006,13 +2002,11 @@ def admin():
                 )
                 reminder_email = response.output_text
 
-        elif action == "send_notice":
+        elif action == "open_gmail":
+            email_body = request.form.get("email_body", "")
+            email_subject = request.form.get("email_subject", "")
             recipients = request.form.get("recipients", "")
-            reminder_email = request.form.get("email_body", "")
-            reminder_subject = request.form.get("email_subject", "研發處研究行政提醒")
-            send_success, send_message = send_email(
-                recipients, reminder_subject, reminder_email
-            )
+            gmail_url = build_gmail_compose_url(recipients, email_subject, email_body)
 
         elif action == "analyze_excel":
             f = request.files.get("performance_file")
@@ -2165,7 +2159,8 @@ def admin():
         summary_data=summary_data,
         president_summary=president_summary,
         selected_college=selected_college,
-        selected_analysis_type=selected_analysis_type
+        selected_analysis_type=selected_analysis_type,
+        gmail_url=gmail_url
     )
 
 
